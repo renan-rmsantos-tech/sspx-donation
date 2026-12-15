@@ -43,7 +43,7 @@ npm run supabase:reset   # só local: aplica supabase/migrations/ + supabase/see
 ```
 
 - Revise o SQL gerado em `src/lib/db/migrations/` (fonte da verdade) e **espelhe-o em `supabase/migrations/<timestamp>_<nome>.sql`**, porque o reset local usa essa pasta.
-- **O deploy não aplica migrações.** Em produção elas são aplicadas à mão na Droplet depois do merge (`docs/deploy.md`, "Migrações em produção"), então o código novo sobe antes da migração: prefira migrações aditivas e idempotentes (`IF NOT EXISTS`).
+- **O deploy não aplica migrações**; em produção elas são aplicadas à mão na Droplet (comandos em `docs/deploy.md`, "Migrações em produção"). As queries do Drizzle leem todas as colunas do schema, então publicar o código antes da migração quebra a leitura da tabela. Para tabela ou coluna nova, aplique a migração aditiva e idempotente (`IF NOT EXISTS`) **antes** do push na `main`; para remover coluna, publique primeiro o código que não a usa.
 - Se o `DATABASE_URL` de execução não puder rodar DDL, defina `DATABASE_URL_MIGRATE`.
 - **Se o shell exporta um `DATABASE_URL` de produção, use `npm run dev:local`** em vez de `npm run dev`: ele remove a variável e o app usa o `.env.local`.
 
