@@ -80,26 +80,33 @@ lock do `git push production main`. Código e instruções do porteiro:
 
 ## Migrações em produção
 
-O deploy **não** aplica migrações automaticamente. Após mergear uma migração nova (`src/lib/db/migrations/`), aplique-a na Droplet:
+O deploy **não aplica migrações**. Um push na `main`, inclusive por merge, já inicia a publicação. O Drizzle pode consultar uma coluna nova mesmo quando ela é opcional.
 
-**Opção A — psql no container do Postgres** (simples, recomendado):
+- **Adicionar coluna ou tabela:** antes do merge ou push, leve o SQL revisado de `src/lib/db/migrations/` à Droplet, aplique-o e confira a estrutura no banco `donation`. A versão em produção precisa continuar funcionando durante a mudança. Só então publique o código que usa a estrutura nova.
+- **Remover coluna ou tabela:** publique primeiro uma versão que não a utilize. Confirme que a versão anterior não está mais em uso e considere o rollback antes da remoção.
+
+Use uma das opções abaixo. Trabalhe em uma pasta de preparação separada do clone de produção. O clone ainda não tem os arquivos novos e o deploy o redefine para `origin/main`. A chave do CI só dispara deploy. Para migrar, use acesso administrativo autorizado.
+
+**Opção A — psql no container do Postgres (recomendada)**
+
+Defina `SQL_FILE` com o caminho do SQL revisado na Droplet, `POSTGRES_CONTAINER` com o container do Postgres e `POSTGRES_USER` com o usuário autorizado a executar DDL.
 
 ```bash
-cd $DEPLOY_PATH
-docker exec -i <container-do-postgres> psql -U <user> -d donation \
-  < src/lib/db/migrations/<arquivo-novo>.sql
+docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d donation < "$SQL_FILE"
 ```
 
-**Opção B — drizzle-kit dentro da rede `internal`** (usa o journal do Drizzle):
+Confira a saída e a definição resultante. Uma falha pode deixar comandos anteriores aplicados. O psql não atualiza o histórico do Drizzle. Prefira SQL aditivo e idempotente (`IF NOT EXISTS`) e confira o histórico antes de alternar métodos.
+
+**Opção B — Drizzle na rede `internal`**
+
+Prepare uma cópia limpa do commit revisado, com o SQL, os metadados e o lockfile. Antes de executar, confira **todas** as migrações pendentes e o destino de `DATABASE_URL_MIGRATE` (se definido, prevalece sobre `DATABASE_URL`). Aponte `DEPLOY_PATH` para o clone com o ambiente de produção e rode o comando da pasta de preparação, sem copiar o arquivo de segredos.
 
 ```bash
-cd $DEPLOY_PATH
-docker run --rm --network internal --env-file .env \
+docker run --rm -v "$PWD":/app -w /app node:22-alpine npm ci &&
+docker run --rm --network internal --env-file "${DEPLOY_PATH:?}/.env" \
   -v "$PWD":/app -w /app node:22-alpine \
-  sh -c "npm ci && npx drizzle-kit migrate"
+  npm run db:migrate
 ```
-
-> Prefira migrações aditivas/idempotentes (`IF NOT EXISTS`) — ver skill `drizzle-safe-migrations`.
 
 ## Deploy manual e rollback
 
